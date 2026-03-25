@@ -60,15 +60,18 @@ def full_body_visible(landmarks):
 # =========================================================
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-MODEL_PATH = BASE_DIR / "ml_models" / "model.pkl"
-SCALER_PATH = BASE_DIR / "ml_models" / "scaler.pkl"
-LABEL_PATH = BASE_DIR / "ml_models" / "label.pkl"
-FEATURE_NAMES_PATH = BASE_DIR / "ml_models" / "feature_names.pkl"
+# Use helper to avoid repeating logic
+def load_ml_resource(file_name):
+    path = BASE_DIR / "ml_models" / file_name
+    if not path.exists():
+        print(f"ERROR: {file_name} not found at {path}")
+        return None
+    return joblib.load(path)
 
-model = joblib.load(MODEL_PATH)
-scaler = joblib.load(SCALER_PATH)
-label_encoder = joblib.load(LABEL_PATH)
-feature_names = joblib.load(FEATURE_NAMES_PATH)
+model = load_ml_resource("model.pkl")
+scaler = load_ml_resource("scaler.pkl")
+label_encoder = load_ml_resource("label.pkl")
+feature_names = load_ml_resource("feature_names.pkl")
 
 mp_pose = mp.solutions.pose
 pose = mp_pose.Pose(
