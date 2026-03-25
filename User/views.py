@@ -18,6 +18,12 @@ from django.views.decorators.csrf import csrf_exempt
 PRED_HISTORY = deque(maxlen=8)
 SCORE_HISTORY = deque(maxlen=8)
 FEEDBACK_HISTORY = deque(maxlen=6)
+
+LEFT_KNEE_HISTORY = deque(maxlen=5)
+RIGHT_KNEE_HISTORY = deque(maxlen=5)
+LEFT_ELBOW_HISTORY = deque(maxlen=5)
+RIGHT_ELBOW_HISTORY = deque(maxlen=5)
+
 PERFECT_HOLD_COUNT = 0
 
 
@@ -34,6 +40,11 @@ def smooth_score(new_score):
 def smooth_feedback(new_feedback):
     FEEDBACK_HISTORY.append(new_feedback)
     return Counter(FEEDBACK_HISTORY).most_common(1)[0][0]
+
+
+def smooth_value(history, value):
+    history.append(value)
+    return float(sum(history) / len(history))
 
 
 def full_body_visible(landmarks):
@@ -54,7 +65,6 @@ SCALER_PATH = BASE_DIR / "ml_models" / "scaler.pkl"
 LABEL_PATH = BASE_DIR / "ml_models" / "label.pkl"
 FEATURE_NAMES_PATH = BASE_DIR / "ml_models" / "feature_names.pkl"
 
-
 model = joblib.load(MODEL_PATH)
 scaler = joblib.load(SCALER_PATH)
 label_encoder = joblib.load(LABEL_PATH)
@@ -70,6 +80,7 @@ pose = mp_pose.Pose(
 )
 
 CONFIDENCE_THRESHOLD = 0.60
+
 
 # =========================================================
 # LANDMARK INDEXES
@@ -100,7 +111,8 @@ SELECTED_POINTS = [
 
 GREEN = "#00ff00"
 RED = "#ff0000"
-GRAY = "#aaaaaa"
+GRAY = "#cfcfcf"
+WHITE = "#ffffff"
 
 
 # =========================================================
@@ -147,18 +159,18 @@ def normalize_landmarks(landmarks):
 
 
 # =========================================================
-# MODEL FEATURE CREATION (49 FEATURES ONLY)
+# MODEL FEATURE CREATION (49 FEATURES)
 # =========================================================
 def create_model_features(landmarks):
     pts = normalize_landmarks(landmarks)
 
     features = []
 
-    # 13 selected points × 3 = 39
+    # 13 selected landmarks x 3 = 39
     for idx in SELECTED_POINTS:
         features.extend(pts[idx].tolist())
 
-    # + 10 angle / posture features
+    # + 10 engineered features
     left_knee = calculate_angle(pts[LEFT_HIP], pts[LEFT_KNEE], pts[LEFT_ANKLE])
     right_knee = calculate_angle(pts[RIGHT_HIP], pts[RIGHT_KNEE], pts[RIGHT_ANKLE])
 
@@ -197,10 +209,10 @@ def analyze_tree_pose(raw_pts):
     la, ra = raw_pts[LEFT_ANKLE], raw_pts[RIGHT_ANKLE]
     nose = raw_pts[NOSE]
 
-    left_knee = calculate_angle(lh, lk, la)
-    right_knee = calculate_angle(rh, rk, ra)
-    left_elbow = calculate_angle(ls, le, lw)
-    right_elbow = calculate_angle(rs, re, rw)
+    left_knee = smooth_value(LEFT_KNEE_HISTORY, calculate_angle(lh, lk, la))
+    right_knee = smooth_value(RIGHT_KNEE_HISTORY, calculate_angle(rh, rk, ra))
+    left_elbow = smooth_value(LEFT_ELBOW_HISTORY, calculate_angle(ls, le, lw))
+    right_elbow = smooth_value(RIGHT_ELBOW_HISTORY, calculate_angle(rs, re, rw))
     left_hip = calculate_angle(ls, lh, lk)
     right_hip = calculate_angle(rs, rh, rk)
 
@@ -230,24 +242,26 @@ def analyze_tree_pose(raw_pts):
         raised_knee = lk
 
     hands_up = (lw[1] < nose[1] + 0.03) and (rw[1] < nose[1] + 0.03)
-    arms_straight = left_elbow >= 145 and right_elbow >= 145
-    shoulders_level = shoulder_diff < 0.10
-    hips_level = hip_diff < 0.10
-    torso_ok = torso_tilt < 15
+    arms_straight = left_elbow >= 140 and right_elbow >= 140
+    shoulders_level = shoulder_diff < 0.12
+    hips_level = hip_diff < 0.12
+    torso_ok = torso_tilt < 18
 
     dist_knee = np.linalg.norm(raised_foot[:2] - stand_knee[:2])
     dist_hip = np.linalg.norm(raised_foot[:2] - stand_hip[:2])
-    foot_place_ok = min(dist_knee, dist_hip) < 0.24
+
+    # more realistic for calf/thigh placement
+    foot_place_ok = (dist_knee < 0.32) or (dist_hip < 0.30)
 
     center_x = hip_center[0]
     if standing_side == "left":
-        knee_open_ok = raised_knee[0] > center_x + 0.015
+        knee_open_ok = raised_knee[0] > center_x + 0.005
     else:
-        knee_open_ok = raised_knee[0] < center_x - 0.015
+        knee_open_ok = raised_knee[0] < center_x - 0.005
 
     checks = {
         "standing_leg": stand_angle >= 145,
-        "bent_leg": 25 <= bent_angle <= 125,
+        "bent_leg": 25 <= bent_angle <= 130,
         "foot_place": foot_place_ok,
         "knee_open": knee_open_ok,
         "hands_up": hands_up,
@@ -257,16 +271,17 @@ def analyze_tree_pose(raw_pts):
         "hips": hips_level,
     }
 
+    # softer, more realistic scoring
     weights = {
-        "standing_leg": 18,
+        "standing_leg": 16,
         "bent_leg": 12,
-        "foot_place": 18,
-        "knee_open": 12,
-        "hands_up": 12,
-        "arms_straight": 10,
-        "torso": 8,
-        "shoulders": 5,
-        "hips": 5,
+        "foot_place": 14,
+        "knee_open": 14,
+        "hands_up": 10,
+        "arms_straight": 8,
+        "torso": 10,
+        "shoulders": 8,
+        "hips": 8,
     }
 
     score = 0
@@ -277,10 +292,10 @@ def analyze_tree_pose(raw_pts):
     score = min(100, score)
 
     priority_feedback = []
-    if not checks["foot_place"]:
-        priority_feedback.append("Place the raised foot on the inner leg")
     if not checks["knee_open"]:
         priority_feedback.append("Open the bent knee outward")
+    if not checks["foot_place"]:
+        priority_feedback.append("Place the raised foot higher on the inner leg")
     if not checks["standing_leg"]:
         priority_feedback.append("Straighten the standing leg")
     if not checks["hands_up"]:
@@ -345,18 +360,36 @@ def is_tree_like(predicted_label, confidence, stand_angle, bent_angle, hands_up)
 
 
 # =========================================================
-# FRONTEND OVERLAY POINTS
+# FRONTEND OVERLAY DATA
 # =========================================================
-def build_points_for_frontend(raw_pts, image_width, image_height):
-    points = []
+def build_points_for_frontend(raw_pts, analysis, image_width, image_height):
+    checks = analysis["checks"]
 
+    points = []
     for idx, p in enumerate(raw_pts):
         x = float(p[0] * image_width)
         y = float(p[1] * image_height)
 
         color = GRAY
+
         if idx in SELECTED_POINTS:
             color = GREEN
+
+        # highlight key joints according to current checks
+        if idx in [LEFT_KNEE, RIGHT_KNEE]:
+            color = GREEN if checks["standing_leg"] or checks["bent_leg"] else RED
+
+        if idx in [LEFT_ELBOW, RIGHT_ELBOW]:
+            color = GREEN if checks["arms_straight"] else RED
+
+        if idx in [LEFT_WRIST, RIGHT_WRIST]:
+            color = GREEN if checks["hands_up"] else RED
+
+        if idx in [LEFT_HIP, RIGHT_HIP]:
+            color = GREEN if checks["hips"] else RED
+
+        if idx in [LEFT_SHOULDER, RIGHT_SHOULDER]:
+            color = GREEN if checks["shoulders"] else RED
 
         points.append({
             "x": x,
@@ -431,6 +464,8 @@ def predict_yoga_pose(request):
                 "score": 0,
                 "angles": {},
                 "details": ["Show full body", "Improve room lighting"],
+                "coach_text": "Stand where your full body is visible.",
+                "perfect_hold": False,
                 "points": [],
                 "angle_texts": []
             })
@@ -448,11 +483,13 @@ def predict_yoga_pose(request):
                 "score": 0,
                 "angles": {},
                 "details": ["Show head, knees and feet clearly"],
+                "coach_text": "Move back and keep your full body inside the camera frame.",
+                "perfect_hold": False,
                 "points": [],
                 "angle_texts": []
             })
 
-        features, norm_pts = create_model_features(landmarks)
+        features, _ = create_model_features(landmarks)
 
         if len(features) != len(feature_names):
             return JsonResponse({
@@ -472,8 +509,8 @@ def predict_yoga_pose(request):
             confidence = float(np.max(probs))
 
         raw_pts = np.array([[lm.x, lm.y, lm.z] for lm in landmarks], dtype=np.float32)
-        analysis = analyze_tree_pose(raw_pts)
 
+        analysis = analyze_tree_pose(raw_pts)
         stable_score = smooth_score(analysis["score"])
         stable_feedback = smooth_feedback(analysis["main_feedback"])
         stable_status = analysis["status"]
@@ -493,22 +530,23 @@ def predict_yoga_pose(request):
 
         if stable_score >= 90:
             pose_name = "Perfect Tree"
-            coaching_text = "Excellent. Hold the pose steadily."
-        elif stable_score >= 75:
+            coach_text = "Excellent. Hold the pose steadily."
+        elif stable_score >= 70:
             pose_name = "Tree Pose"
-            coaching_text = "Good alignment. Refine the remaining correction."
-        elif stable_score >= 55:
-            pose_name = "Tree Pose"
-            coaching_text = "You are close. Make small corrections."
-        else:
+            coach_text = "Good alignment. Refine the remaining correction."
+        elif stable_score >= 45:
             pose_name = "Tree Needs Correction"
-            coaching_text = "Stand in Tree pose and improve alignment."
+            coach_text = "You are close. Make small corrections."
+        else:
+            pose_name = "Not Ready Yet"
+            coach_text = "Stand in Tree pose and improve alignment."
 
         if PERFECT_HOLD_COUNT >= 3:
-            coaching_text = "Hold steady. Excellent balance."
+            pose_name = "Perfect Tree"
+            coach_text = "Hold steady. Excellent balance."
 
         image_height, image_width = frame.shape[:2]
-        points = build_points_for_frontend(raw_pts, image_width, image_height)
+        points = build_points_for_frontend(raw_pts, analysis, image_width, image_height)
         angle_texts = build_angle_texts(raw_pts, analysis, image_width, image_height)
 
         return JsonResponse({
@@ -521,7 +559,7 @@ def predict_yoga_pose(request):
             "score": stable_score,
             "angles": analysis["angles"],
             "details": analysis["tips"],
-            "coach_text": coaching_text,
+            "coach_text": coach_text,
             "perfect_hold": PERFECT_HOLD_COUNT >= 3,
             "points": points,
             "angle_texts": angle_texts
