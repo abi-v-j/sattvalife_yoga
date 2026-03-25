@@ -1,0 +1,986 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Yoga Camera</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+        html, body {
+            height: 100%;
+            margin: 0;
+        }
+
+        body {
+            overflow: hidden;
+        }
+
+        .glass-card {
+            background: linear-gradient(180deg, rgba(255,255,255,0.10), rgba(255,255,255,0.07));
+            backdrop-filter: blur(14px);
+            border: 1px solid rgba(255,255,255,0.10);
+            box-shadow: 0 16px 40px rgba(0,0,0,0.22);
+        }
+
+        .camera-frame {
+            transition: box-shadow 0.3s ease, border-color 0.3s ease, transform 0.2s ease;
+        }
+
+        .outline-guide {
+            opacity: 0.42;
+            transition: all 0.25s ease;
+            mix-blend-mode: screen;
+        }
+
+        .outline-red {
+            filter: brightness(0) saturate(100%) invert(33%) sepia(90%) saturate(2800%) hue-rotate(337deg) brightness(98%) contrast(92%);
+        }
+
+        .outline-yellow {
+            filter: brightness(0) saturate(100%) invert(73%) sepia(50%) saturate(1350%) hue-rotate(357deg) brightness(99%) contrast(96%);
+        }
+
+        .outline-green {
+            filter: brightness(0) saturate(100%) invert(65%) sepia(59%) saturate(531%) hue-rotate(93deg) brightness(92%) contrast(92%);
+        }
+
+        .pose-incorrect {
+            border-color: rgba(239, 68, 68, 0.75) !important;
+            animation: blinkRed 1s infinite;
+        }
+
+        .pose-close {
+            border-color: rgba(250, 204, 21, 0.75) !important;
+            animation: blinkYellow 1s infinite;
+        }
+
+        .pose-correct {
+            border-color: rgba(34, 197, 94, 0.75) !important;
+            animation: blinkGreen 1s infinite;
+        }
+
+        .feedback-red {
+            border-color: rgba(239, 68, 68, 0.75) !important;
+            animation: blinkRed 1s infinite;
+        }
+
+        .feedback-yellow {
+            border-color: rgba(250, 204, 21, 0.75) !important;
+            animation: blinkYellow 1s infinite;
+        }
+
+        .feedback-green {
+            border-color: rgba(34, 197, 94, 0.75) !important;
+            animation: blinkGreen 1s infinite;
+        }
+
+        @keyframes blinkRed {
+            0%, 100% {
+                box-shadow:
+                    0 0 0 2px rgba(239, 68, 68, 0.14),
+                    0 0 18px rgba(239, 68, 68, 0.22),
+                    inset 0 0 18px rgba(239, 68, 68, 0.05);
+            }
+            50% {
+                box-shadow:
+                    0 0 0 5px rgba(239, 68, 68, 0.22),
+                    0 0 34px rgba(239, 68, 68, 0.35),
+                    inset 0 0 25px rgba(239, 68, 68, 0.10);
+            }
+        }
+
+        @keyframes blinkYellow {
+            0%, 100% {
+                box-shadow:
+                    0 0 0 2px rgba(250, 204, 21, 0.14),
+                    0 0 18px rgba(250, 204, 21, 0.22),
+                    inset 0 0 18px rgba(250, 204, 21, 0.05);
+            }
+            50% {
+                box-shadow:
+                    0 0 0 5px rgba(250, 204, 21, 0.22),
+                    0 0 34px rgba(250, 204, 21, 0.35),
+                    inset 0 0 25px rgba(250, 204, 21, 0.10);
+            }
+        }
+
+        @keyframes blinkGreen {
+            0%, 100% {
+                box-shadow:
+                    0 0 0 2px rgba(34, 197, 94, 0.14),
+                    0 0 18px rgba(34, 197, 94, 0.22),
+                    inset 0 0 18px rgba(34, 197, 94, 0.05);
+            }
+            50% {
+                box-shadow:
+                    0 0 0 5px rgba(34, 197, 94, 0.22),
+                    0 0 34px rgba(34, 197, 94, 0.35),
+                    inset 0 0 25px rgba(34, 197, 94, 0.10);
+            }
+        }
+
+        .floating-guide-btn {
+            position: fixed;
+            top: 18px;
+            right: 18px;
+            z-index: 70;
+        }
+
+        .guide-panel {
+            position: fixed;
+            top: 0;
+            right: 0;
+            height: 100vh;
+            width: min(420px, 92vw);
+            z-index: 60;
+            transform: translateX(100%);
+            transition: transform 0.35s ease;
+            background: linear-gradient(180deg, rgba(15,23,42,0.97), rgba(6,78,59,0.96));
+            backdrop-filter: blur(16px);
+            border-left: 1px solid rgba(255,255,255,0.12);
+            box-shadow: -10px 0 30px rgba(0,0,0,0.35);
+        }
+
+        .guide-panel.open {
+            transform: translateX(0);
+        }
+
+        .guide-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 50;
+            background: rgba(0, 0, 0, 0.35);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+
+        .guide-backdrop.show {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .camera-panel {
+            position: relative;
+            z-index: 30;
+        }
+
+        .right-panel {
+            position: relative;
+            z-index: 10;
+        }
+
+        .camera-wrap {
+            position: relative;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            overflow: visible;
+            z-index: 40;
+        }
+
+        .camera-buttons {
+            position: absolute;
+            right: -96px;
+            bottom: 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            z-index: 999;
+        }
+
+        .camera-btn {
+            width: 86px;
+            height: 54px;
+            border-radius: 14px;
+            font-size: 0.95rem;
+            font-weight: 700;
+            box-shadow: 0 12px 28px rgba(0,0,0,0.30);
+        }
+
+        .signal-dot {
+            width: 16px;
+            height: 16px;
+            border-radius: 9999px;
+            background: #64748b;
+        }
+
+        .metric-box {
+            background: rgba(15, 23, 42, 0.38);
+            border: 1px solid rgba(255,255,255,0.08);
+        }
+
+        .main-feedback-box {
+            background: rgba(16, 185, 129, 0.10);
+            border: 1px solid rgba(52, 211, 153, 0.18);
+        }
+
+        .instruction-box {
+            background: rgba(15, 23, 42, 0.35);
+            border: 1px solid rgba(255,255,255,0.08);
+        }
+
+        .angle-section-hidden {
+            display: none;
+        }
+
+        .angle-section-visible {
+            display: block;
+        }
+
+        .freeze-layer {
+            position: absolute;
+            inset: 0;
+            z-index: 25;
+            display: none;
+            background: black;
+        }
+
+        .freeze-layer.show {
+            display: block;
+        }
+
+        .freeze-layer img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+            background: black;
+        }
+
+        @media (max-width: 1400px) {
+            .camera-buttons {
+                right: -82px;
+            }
+        }
+
+        @media (max-width: 1200px) {
+            body {
+                overflow: auto;
+            }
+
+            main {
+                height: auto !important;
+                min-height: 100vh;
+            }
+
+            .main-layout {
+                grid-template-columns: 1fr !important;
+                height: auto !important;
+            }
+
+            .camera-buttons {
+                position: static;
+                margin-top: 16px;
+                flex-direction: row;
+                justify-content: center;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950 text-white">
+
+    <button
+        type="button"
+        onclick="toggleGuide()"
+        class="floating-guide-btn px-5 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 transition font-semibold shadow-xl">
+        Guide
+    </button>
+
+    <div id="guideBackdrop" class="guide-backdrop" onclick="closeGuide()"></div>
+
+    <aside id="guidePanel" class="guide-panel p-6 flex flex-col">
+        <div class="flex items-center justify-between mb-5 shrink-0">
+            <div>
+                <h2 class="text-3xl font-bold text-emerald-300">Tree Pose</h2>
+                <p class="mt-2 text-slate-300 text-base">
+                    Improve your balance and concentration with a calm and stable standing posture.
+                </p>
+            </div>
+
+            <button
+                type="button"
+                onclick="closeGuide()"
+                class="ml-4 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10">
+                ✕
+            </button>
+        </div>
+
+        <div class="rounded-3xl overflow-hidden border border-white/10 shrink-0">
+            <img
+                src="{% static 'poses/TreeEg.jpg' %}"
+                alt="Tree Pose"
+                class="w-full h-[250px] object-cover">
+        </div>
+
+        <div class="mt-5 min-h-0 flex flex-col overflow-hidden">
+            <h3 class="text-2xl font-semibold mb-4 shrink-0">How to do Tree Pose</h3>
+
+            <div class="space-y-4 text-slate-300 text-lg leading-relaxed overflow-auto pr-2">
+                <div class="flex gap-4 items-start">
+                    <span class="w-10 h-10 flex items-center justify-center rounded-full bg-emerald-500 text-white text-sm font-bold shrink-0">1</span>
+                    <p>Stand straight with your feet together and arms relaxed at your sides.</p>
+                </div>
+                <div class="flex gap-4 items-start">
+                    <span class="w-10 h-10 flex items-center justify-center rounded-full bg-emerald-500 text-white text-sm font-bold shrink-0">2</span>
+                    <p>Shift your weight onto one leg and place the other foot on your inner thigh or calf.</p>
+                </div>
+                <div class="flex gap-4 items-start">
+                    <span class="w-10 h-10 flex items-center justify-center rounded-full bg-emerald-500 text-white text-sm font-bold shrink-0">3</span>
+                    <p>Raise both hands above your head.</p>
+                </div>
+                <div class="flex gap-4 items-start">
+                    <span class="w-10 h-10 flex items-center justify-center rounded-full bg-emerald-500 text-white text-sm font-bold shrink-0">4</span>
+                    <p>Keep your body upright and gaze fixed on one point.</p>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <main class="h-screen max-w-[1880px] mx-auto px-4 py-6">
+        <section class="main-layout h-full grid grid-cols-[350px_520px_minmax(360px,1fr)] gap-5 items-stretch">
+
+            <!-- LEFT PANEL -->
+            <aside class="flex flex-col gap-5 h-full">
+                <div class="glass-card rounded-[2rem] p-5">
+                    <h3 class="text-3xl font-bold text-emerald-300 mb-5">Live Result</h3>
+
+                    <div class="space-y-4">
+                        <div class="metric-box rounded-3xl p-4">
+                            <p class="text-slate-300 text-sm mb-2">Pose</p>
+                            <p id="poseText" class="text-4xl font-bold">-</p>
+                        </div>
+
+                        <div class="metric-box rounded-3xl p-4">
+                            <p class="text-slate-300 text-sm mb-2">Status</p>
+                            <p id="statusText" class="text-3xl font-bold">-</p>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="metric-box rounded-3xl p-4">
+                                <p class="text-slate-300 text-sm mb-2">Confidence</p>
+                                <p id="confidenceText" class="text-2xl font-bold">-</p>
+                            </div>
+                            <div class="metric-box rounded-3xl p-4">
+                                <p class="text-slate-300 text-sm mb-2">Score</p>
+                                <p id="scoreText" class="text-2xl font-bold">-</p>
+                            </div>
+                        </div>
+
+                        <div class="main-feedback-box rounded-3xl p-4">
+                            <p class="text-emerald-300 text-sm mb-2 font-semibold">Main Feedback</p>
+                            <p id="feedbackText" class="text-2xl font-bold leading-snug">Waiting for pose</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="glass-card rounded-[2rem] p-5 flex-1 min-h-0">
+                    <div class="flex items-start justify-between mb-5 gap-4">
+                        <h3 class="text-3xl font-bold text-emerald-300 leading-tight">Detailed Tips</h3>
+                        <button
+                            type="button"
+                            id="toggleAnglesBtn"
+                            onclick="toggleAngles()"
+                            class="px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 text-lg font-medium shrink-0">
+                            Show Angles
+                        </button>
+                    </div>
+
+                    <div id="anglesSection" class="angle-section-hidden">
+                        <div class="grid grid-cols-2 gap-x-6 gap-y-4 mb-6 text-lg">
+                            <div class="flex justify-between gap-3">
+                                <span class="text-slate-300">Left Knee</span>
+                                <span id="leftKneeAngle" class="font-semibold">-</span>
+                            </div>
+                            <div class="flex justify-between gap-3">
+                                <span class="text-slate-300">Right Knee</span>
+                                <span id="rightKneeAngle" class="font-semibold">-</span>
+                            </div>
+                            <div class="flex justify-between gap-3">
+                                <span class="text-slate-300">Left Elbow</span>
+                                <span id="leftElbowAngle" class="font-semibold">-</span>
+                            </div>
+                            <div class="flex justify-between gap-3">
+                                <span class="text-slate-300">Right Elbow</span>
+                                <span id="rightElbowAngle" class="font-semibold">-</span>
+                            </div>
+                            <div class="flex justify-between gap-3 col-span-2">
+                                <span class="text-slate-300">Torso Tilt</span>
+                                <span id="torsoTilt" class="font-semibold">-</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <ul id="detailsList" class="list-disc list-inside text-xl text-slate-200 space-y-3 pr-2">
+                        <li>No tips yet</li>
+                    </ul>
+                </div>
+            </aside>
+
+            <!-- CENTER CAMERA -->
+            <section class="glass-card rounded-[2rem] p-5 h-full flex flex-col camera-panel">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center gap-4">
+                        <h2 class="text-4xl font-bold">Live Camera</h2>
+                        <span id="cameraStateBadge"
+                              class="px-4 py-2 rounded-full text-lg font-semibold bg-amber-500/20 text-amber-300 border border-amber-300/20">
+                            Waiting
+                        </span>
+                    </div>
+                </div>
+
+                <div class="flex-1 flex items-center justify-center overflow-visible">
+                    <div class="camera-wrap">
+                        <div
+                            id="cameraFrame"
+                            class="camera-frame relative rounded-[2rem] overflow-hidden bg-black border border-white/10 w-[360px] xl:w-[390px] 2xl:w-[420px] h-[78vh] max-h-[860px] min-h-[620px] shadow-[0_24px_60px_rgba(0,0,0,0.35)]">
+
+                            <video
+                                id="video"
+                                autoplay
+                                playsinline
+                                muted
+                                class="absolute inset-0 w-full h-full object-cover bg-black z-0">
+                            </video>
+
+                            <div id="freezeLayer" class="freeze-layer">
+                                <img id="freezeFrameImage" alt="Frozen perfect pose frame">
+                            </div>
+
+                            <img
+                                id="poseOutline"
+                                src="{% static 'poses/tree_outline.png' %}"
+                                alt="Tree Pose Outline Guide"
+                                class="outline-guide outline-yellow absolute left-1/2 bottom-0 -translate-x-1/2 w-auto max-w-none object-contain pointer-events-none z-10"
+                                style="height: 95%;"
+                            >
+
+                            <div id="poseOverlayBadge"
+                                 class="absolute top-4 left-4 px-4 py-3 rounded-2xl bg-amber-500/80 text-white text-lg font-semibold border border-amber-300/30 z-20">
+                                Waiting...
+                            </div>
+
+                            <canvas id="overlay" class="absolute inset-0 w-full h-full pointer-events-none z-30"></canvas>
+                            <canvas id="captureCanvas" class="hidden"></canvas>
+                        </div>
+
+                        <div class="camera-buttons">
+                            <button
+                                type="button"
+                                onclick="startCamera()"
+                                class="camera-btn bg-emerald-500 hover:bg-emerald-600 transition">
+                                Start
+                            </button>
+
+                            <button
+                                type="button"
+                                onclick="stopCamera()"
+                                class="camera-btn bg-rose-500 hover:bg-rose-600 transition">
+                                Stop
+                            </button>
+
+                            <button
+                                type="button"
+                                id="resumeBtn"
+                                onclick="resumeCamera()"
+                                class="camera-btn bg-sky-500 hover:bg-sky-600 transition">
+                                Resume
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- RIGHT PANEL -->
+            <aside class="glass-card rounded-[2rem] p-5 h-full flex flex-col right-panel">
+                <div class="flex items-center justify-between mb-6">
+                    <h3 class="text-4xl font-bold text-emerald-300">Live Instruction</h3>
+                    <div id="miniSignal" class="signal-dot"></div>
+                </div>
+
+                <div id="liveInstructionBox" class="instruction-box rounded-[2rem] p-5 mb-5">
+                    <p class="text-slate-300 text-lg mb-3">Live Instruction</p>
+                    <p id="liveInstructionText" class="text-5xl font-extrabold leading-tight">
+                        Waiting for pose
+                    </p>
+                </div>
+
+                <div id="liveFeedbackPanel" class="instruction-box rounded-[2rem] p-5">
+                    <p class="text-slate-300 text-lg mb-4">Current Guidance</p>
+                    <p id="guidanceHeadline" class="text-3xl font-bold mb-5">
+                        Stand still and begin the pose.
+                    </p>
+
+                    <div class="space-y-4 text-2xl text-slate-200">
+                        <p><strong>Model Pose:</strong> <span id="modelPoseText">-</span></p>
+                        <p><strong>Live Status:</strong> <span id="liveStatusText">Waiting...</span></p>
+                        <p><strong>Pose Score:</strong> <span id="liveScoreText">-</span></p>
+                    </div>
+                </div>
+            </aside>
+
+        </section>
+    </main>
+
+    <script>
+        const video = document.getElementById("video");
+        const overlay = document.getElementById("overlay");
+        const overlayCtx = overlay.getContext("2d");
+        const captureCanvas = document.getElementById("captureCanvas");
+        const poseOutline = document.getElementById("poseOutline");
+        const cameraFrame = document.getElementById("cameraFrame");
+        const guidePanel = document.getElementById("guidePanel");
+        const guideBackdrop = document.getElementById("guideBackdrop");
+        const liveFeedbackPanel = document.getElementById("liveFeedbackPanel");
+        const miniSignal = document.getElementById("miniSignal");
+        const liveInstructionBox = document.getElementById("liveInstructionBox");
+        const anglesSection = document.getElementById("anglesSection");
+        const toggleAnglesBtn = document.getElementById("toggleAnglesBtn");
+        const freezeLayer = document.getElementById("freezeLayer");
+        const freezeFrameImage = document.getElementById("freezeFrameImage");
+
+        let stream = null;
+        let predictionInterval = null;
+        let anglesVisible = false;
+        let isFrozen = false;
+
+        const COLORS = {
+            white: "#ffffff",
+            yellow: "#ffff00",
+            gray: "#c7c7c7"
+        };
+
+        function toggleGuide() {
+            guidePanel.classList.toggle("open");
+            guideBackdrop.classList.toggle("show");
+        }
+
+        function closeGuide() {
+            guidePanel.classList.remove("open");
+            guideBackdrop.classList.remove("show");
+        }
+
+        function toggleAngles() {
+            anglesVisible = !anglesVisible;
+
+            if (anglesVisible) {
+                anglesSection.classList.remove("angle-section-hidden");
+                anglesSection.classList.add("angle-section-visible");
+                toggleAnglesBtn.textContent = "Hide Angles";
+            } else {
+                anglesSection.classList.remove("angle-section-visible");
+                anglesSection.classList.add("angle-section-hidden");
+                toggleAnglesBtn.textContent = "Show Angles";
+            }
+        }
+
+        function resizeOverlay() {
+            const rect = cameraFrame.getBoundingClientRect();
+            overlay.width = rect.width;
+            overlay.height = rect.height;
+        }
+
+        function setOutlineState(state) {
+            if (!poseOutline) return;
+            poseOutline.classList.remove("outline-red", "outline-yellow", "outline-green");
+
+            if (state === "green") {
+                poseOutline.classList.add("outline-green");
+            } else if (state === "yellow") {
+                poseOutline.classList.add("outline-yellow");
+            } else {
+                poseOutline.classList.add("outline-red");
+            }
+        }
+
+        function updateOutline(status, score = 0) {
+            const s = (status || "").toLowerCase();
+
+            if (score >= 80 || s.includes("correct")) {
+                setOutlineState("green");
+            } else if (score >= 50 || s.includes("close") || s.includes("slight") || s.includes("warning")) {
+                setOutlineState("yellow");
+            } else {
+                setOutlineState("red");
+            }
+        }
+
+        function updateCameraGlow(score = 0, status = "") {
+            if (!cameraFrame) return;
+
+            cameraFrame.classList.remove("pose-incorrect", "pose-close", "pose-correct");
+            const s = (status || "").toLowerCase();
+
+            if (score >= 80 || s.includes("correct")) {
+                cameraFrame.classList.add("pose-correct");
+            } else if (score >= 50 || s.includes("close") || s.includes("slight") || s.includes("warning")) {
+                cameraFrame.classList.add("pose-close");
+            } else {
+                cameraFrame.classList.add("pose-incorrect");
+            }
+        }
+
+        function updateFeedbackBlink(status = "", score = 0) {
+            if (!liveFeedbackPanel || !liveInstructionBox) return;
+
+            liveFeedbackPanel.classList.remove("feedback-red", "feedback-yellow", "feedback-green");
+            liveInstructionBox.classList.remove("feedback-red", "feedback-yellow", "feedback-green");
+
+            const s = String(status).toLowerCase();
+
+            if (score >= 80 || s.includes("correct")) {
+                liveFeedbackPanel.classList.add("feedback-green");
+                liveInstructionBox.classList.add("feedback-green");
+                miniSignal.className = "signal-dot bg-emerald-400 shadow-[0_0_18px_rgba(52,211,153,0.9)]";
+            } else if (score >= 50 || s.includes("close") || s.includes("slight") || s.includes("warning")) {
+                liveFeedbackPanel.classList.add("feedback-yellow");
+                liveInstructionBox.classList.add("feedback-yellow");
+                miniSignal.className = "signal-dot bg-amber-300 shadow-[0_0_18px_rgba(252,211,77,0.9)]";
+            } else {
+                liveFeedbackPanel.classList.add("feedback-red");
+                liveInstructionBox.classList.add("feedback-red");
+                miniSignal.className = "signal-dot bg-rose-400 shadow-[0_0_18px_rgba(251,113,133,0.9)]";
+            }
+        }
+
+        function updateOverlayBadge(data) {
+            const badge = document.getElementById("poseOverlayBadge");
+            const cameraStateBadge = document.getElementById("cameraStateBadge");
+            if (!badge || !cameraStateBadge) return;
+
+            const pose = data.pose || "Unknown";
+            const status = data.status || "Waiting";
+            const score = data.score ?? "-";
+            const numericScore = Number(data.score || 0);
+            const lowerStatus = String(status).toLowerCase();
+
+            badge.textContent = `${pose} - ${status}${score !== "-" ? ` (${score})` : ""}`;
+            cameraStateBadge.textContent = status;
+
+            if (numericScore >= 80 || lowerStatus.includes("correct")) {
+                badge.className = "absolute top-4 left-4 px-4 py-3 rounded-2xl bg-emerald-500/80 text-white text-lg font-semibold border border-emerald-300/30 z-20";
+                cameraStateBadge.className = "px-4 py-2 rounded-full text-lg font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-300/20";
+            } else if (numericScore >= 50 || lowerStatus.includes("close") || lowerStatus.includes("slight") || lowerStatus.includes("warning")) {
+                badge.className = "absolute top-4 left-4 px-4 py-3 rounded-2xl bg-amber-500/80 text-white text-lg font-semibold border border-amber-300/30 z-20";
+                cameraStateBadge.className = "px-4 py-2 rounded-full text-lg font-semibold bg-amber-500/20 text-amber-300 border border-amber-300/20";
+            } else {
+                badge.className = "absolute top-4 left-4 px-4 py-3 rounded-2xl bg-rose-500/80 text-white text-lg font-semibold border border-rose-300/30 z-20";
+                cameraStateBadge.className = "px-4 py-2 rounded-full text-lg font-semibold bg-rose-500/20 text-rose-300 border border-rose-300/20";
+            }
+        }
+
+        function drawPoint(x, y, color, radius = 6) {
+            overlayCtx.beginPath();
+            overlayCtx.arc(x, y, radius, 0, Math.PI * 2);
+            overlayCtx.fillStyle = color;
+            overlayCtx.fill();
+        }
+
+        function drawText(text, x, y, color = COLORS.white) {
+            overlayCtx.font = "18px Arial";
+            overlayCtx.fillStyle = color;
+            overlayCtx.fillText(text, x, y);
+        }
+
+        function drawOverlay(data) {
+            overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
+
+            if (!data.points || data.points.length === 0) return;
+
+            const scaleX = overlay.width / (video.videoWidth || overlay.width);
+            const scaleY = overlay.height / (video.videoHeight || overlay.height);
+
+            const points = data.points;
+            const angleTexts = data.angle_texts || [];
+
+            points.forEach(point => {
+                if (!point || point.visible === false) return;
+                drawPoint(point.x * scaleX, point.y * scaleY, point.color || COLORS.gray, point.radius || 5);
+            });
+
+            angleTexts.forEach(item => {
+                drawText(item.text, (item.x * scaleX) + 10, (item.y * scaleY) - 10, item.color || COLORS.yellow);
+            });
+        }
+
+        function autoScaleOutlineFromPoints(points) {
+            const outline = document.getElementById("poseOutline");
+            const frame = document.getElementById("cameraFrame");
+
+            if (!outline || !frame || !points || points.length === 0) return;
+
+            const visiblePoints = points.filter(p => p && p.visible !== false);
+            if (visiblePoints.length === 0) return;
+
+            const wristPoints = visiblePoints.filter(p =>
+                p.name === "left_wrist" || p.name === "right_wrist"
+            );
+
+            const anklePoints = visiblePoints.filter(p =>
+                p.name === "left_ankle" || p.name === "right_ankle"
+            );
+
+            let topY = wristPoints.length
+                ? Math.min(...wristPoints.map(p => p.y))
+                : Math.min(...visiblePoints.map(p => p.y));
+
+            let bottomY = anklePoints.length
+                ? Math.max(...anklePoints.map(p => p.y))
+                : Math.max(...visiblePoints.map(p => p.y));
+
+            const detectedHeight = bottomY - topY;
+            const frameHeight = frame.clientHeight;
+
+            if (!frameHeight || detectedHeight < 100) return;
+
+            let targetHeightPx = detectedHeight * 1.12;
+            const minHeight = frameHeight * 0.72;
+            const maxHeight = frameHeight * 0.98;
+
+            targetHeightPx = Math.max(minHeight, Math.min(maxHeight, targetHeightPx));
+            outline.style.height = `${targetHeightPx}px`;
+        }
+
+        function resetOutlineScale() {
+            if (poseOutline) {
+                poseOutline.style.height = "95%";
+            }
+        }
+
+        function freezeCurrentFrame() {
+            if (!video.videoWidth || !video.videoHeight) return;
+
+            const tempCanvas = document.createElement("canvas");
+            tempCanvas.width = video.videoWidth;
+            tempCanvas.height = video.videoHeight;
+            const tempCtx = tempCanvas.getContext("2d");
+            tempCtx.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
+
+            freezeFrameImage.src = tempCanvas.toDataURL("image/jpeg");
+            freezeLayer.classList.add("show");
+            isFrozen = true;
+
+            if (predictionInterval) {
+                clearInterval(predictionInterval);
+                predictionInterval = null;
+            }
+        }
+
+        function resumeCamera() {
+            if (!stream) return;
+
+            isFrozen = false;
+            freezeLayer.classList.remove("show");
+            overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
+
+            if (predictionInterval) clearInterval(predictionInterval);
+            predictionInterval = setInterval(captureAndPredict, 1500);
+        }
+
+        function resetUI() {
+            document.getElementById("poseText").textContent = "-";
+            document.getElementById("statusText").textContent = "-";
+            document.getElementById("confidenceText").textContent = "-";
+            document.getElementById("scoreText").textContent = "-";
+            document.getElementById("feedbackText").textContent = "Waiting for pose";
+
+            document.getElementById("modelPoseText").textContent = "-";
+            document.getElementById("liveStatusText").textContent = "Waiting...";
+            document.getElementById("liveScoreText").textContent = "-";
+            document.getElementById("liveInstructionText").textContent = "Waiting for pose";
+            document.getElementById("guidanceHeadline").textContent = "Stand still and begin the pose.";
+
+            document.getElementById("leftKneeAngle").textContent = "-";
+            document.getElementById("rightKneeAngle").textContent = "-";
+            document.getElementById("leftElbowAngle").textContent = "-";
+            document.getElementById("rightElbowAngle").textContent = "-";
+            document.getElementById("torsoTilt").textContent = "-";
+
+            const detailsList = document.getElementById("detailsList");
+            detailsList.innerHTML = "<li>No tips yet</li>";
+
+            const badge = document.getElementById("poseOverlayBadge");
+            const cameraStateBadge = document.getElementById("cameraStateBadge");
+
+            if (badge) {
+                badge.textContent = "Waiting...";
+                badge.className = "absolute top-4 left-4 px-4 py-3 rounded-2xl bg-amber-500/80 text-white text-lg font-semibold border border-amber-300/30 z-20";
+            }
+
+            if (cameraStateBadge) {
+                cameraStateBadge.textContent = "Waiting";
+                cameraStateBadge.className = "px-4 py-2 rounded-full text-lg font-semibold bg-amber-500/20 text-amber-300 border border-amber-300/20";
+            }
+
+            if (cameraFrame) {
+                cameraFrame.classList.remove("pose-incorrect", "pose-close", "pose-correct");
+            }
+
+            if (liveFeedbackPanel) {
+                liveFeedbackPanel.classList.remove("feedback-red", "feedback-yellow", "feedback-green");
+            }
+
+            if (liveInstructionBox) {
+                liveInstructionBox.classList.remove("feedback-red", "feedback-yellow", "feedback-green");
+            }
+
+            if (miniSignal) {
+                miniSignal.className = "signal-dot";
+            }
+
+            overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
+            freezeLayer.classList.remove("show");
+            freezeFrameImage.src = "";
+            isFrozen = false;
+            setOutlineState("yellow");
+            resetOutlineScale();
+        }
+
+        function updateUI(data) {
+            const score = Number(data.score || 0);
+            const status = data.status || "-";
+            const feedback = data.feedback || "Keep adjusting posture";
+
+            document.getElementById("poseText").textContent = data.pose || "-";
+            document.getElementById("statusText").textContent = status;
+            document.getElementById("confidenceText").textContent = data.confidence ?? "-";
+            document.getElementById("scoreText").textContent = data.score ?? "-";
+            document.getElementById("feedbackText").textContent = feedback;
+
+            document.getElementById("modelPoseText").textContent = data.model_pose || "-";
+            document.getElementById("liveStatusText").textContent = status;
+            document.getElementById("liveScoreText").textContent = data.score ?? "-";
+            document.getElementById("liveInstructionText").textContent = feedback;
+
+            const lowerStatus = String(status).toLowerCase();
+
+            if (score >= 80 || lowerStatus.includes("correct")) {
+                document.getElementById("guidanceHeadline").textContent = "Perfect pose detected. Screen paused for reading.";
+            } else if (score >= 50 || lowerStatus.includes("warning") || lowerStatus.includes("close")) {
+                document.getElementById("guidanceHeadline").textContent = "You are close. Make small corrections.";
+            } else {
+                document.getElementById("guidanceHeadline").textContent = "Adjust posture more to match the guide.";
+            }
+
+            document.getElementById("leftKneeAngle").textContent = data.angles?.left_knee_angle ?? "-";
+            document.getElementById("rightKneeAngle").textContent = data.angles?.right_knee_angle ?? "-";
+            document.getElementById("leftElbowAngle").textContent = data.angles?.left_elbow_angle ?? "-";
+            document.getElementById("rightElbowAngle").textContent = data.angles?.right_elbow_angle ?? "-";
+            document.getElementById("torsoTilt").textContent = data.angles?.torso_tilt ?? "-";
+
+            const detailsList = document.getElementById("detailsList");
+            detailsList.innerHTML = "";
+
+            if (data.details && data.details.length > 0) {
+                data.details.forEach(detail => {
+                    const li = document.createElement("li");
+                    li.textContent = detail;
+                    detailsList.appendChild(li);
+                });
+            } else {
+                const li = document.createElement("li");
+                li.textContent = "Good posture";
+                detailsList.appendChild(li);
+            }
+
+            updateOutline(status, score);
+            updateCameraGlow(score, status);
+            updateFeedbackBlink(status, score);
+            updateOverlayBadge(data);
+
+            if (data.points && data.points.length > 0) {
+                autoScaleOutlineFromPoints(data.points);
+            } else {
+                resetOutlineScale();
+            }
+
+            if (!isFrozen && (score >= 80 || lowerStatus.includes("correct"))) {
+                freezeCurrentFrame();
+            }
+        }
+
+        function startCamera() {
+            if (stream) return;
+
+            navigator.mediaDevices.getUserMedia({
+                video: {
+                    facingMode: "user"
+                },
+                audio: false
+            })
+            .then((mediaStream) => {
+                stream = mediaStream;
+                video.srcObject = mediaStream;
+
+                video.onloadedmetadata = async () => {
+                    await video.play();
+                    resizeOverlay();
+                    resetOutlineScale();
+                };
+
+                if (predictionInterval) clearInterval(predictionInterval);
+                predictionInterval = setInterval(captureAndPredict, 1500);
+            })
+            .catch((error) => {
+                console.log(error);
+                alert("Camera access denied");
+            });
+        }
+
+        function stopCamera() {
+            if (predictionInterval) {
+                clearInterval(predictionInterval);
+                predictionInterval = null;
+            }
+
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                stream = null;
+                video.srcObject = null;
+            }
+
+            resetUI();
+        }
+
+        function captureAndPredict() {
+            if (isFrozen) return;
+            if (!video.videoWidth || !video.videoHeight) return;
+
+            const ctx = captureCanvas.getContext("2d");
+            captureCanvas.width = video.videoWidth;
+            captureCanvas.height = video.videoHeight;
+
+            ctx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
+
+            captureCanvas.toBlob(async function(blob) {
+                const formData = new FormData();
+                formData.append("image", blob, "frame.jpg");
+
+                try {
+                    const response = await fetch("{% url 'User:predict_yoga_pose' %}", {
+                        method: "POST",
+                        body: formData
+                    });
+
+                    const data = await response.json();
+
+                    if (data.success) {
+                        updateUI(data);
+                        drawOverlay(data);
+                    }
+                } catch (error) {
+                    console.log(error);
+                }
+            }, "image/jpeg");
+        }
+
+        window.addEventListener("resize", () => {
+            resizeOverlay();
+        });
+
+        resetUI();
+    </script>
+</body>
+</html>
